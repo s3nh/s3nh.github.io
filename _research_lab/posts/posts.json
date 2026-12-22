@@ -1,5 +1,11 @@
 [
   {
+    "slug": "observability-driven-diffusion",
+    "title": "Can observability help us design smaller diffusion models?",
+    "date": "2026-12-22",
+    "description": "The research hypothesis behind Diffusion Observatory, a roughly one-million-parameter reference architecture, and a controlled plan for turning internal measurements into architectural decisions."
+  },
+  {
     "slug": "diffusion-from-first-principles",
     "title": "Understanding diffusion models from first principles",
     "date": "2026-12-22",
