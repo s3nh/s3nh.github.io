@@ -1,5 +1,11 @@
 [
   {
+    "slug": "building-a-diagnostic-dataset",
+    "title": "Building a tiny world to understand diffusion models",
+    "date": "2026-12-23",
+    "description": "What CLEVR teaches us about compositional generalization, and how MicroShapes-64 turns dataset creation into a controlled experiment."
+  },
+  {
     "slug": "observability-driven-diffusion",
     "title": "Can observability help us design smaller diffusion models?",
     "date": "2026-12-22",
