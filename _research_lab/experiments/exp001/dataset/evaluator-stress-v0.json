@@ -1,0 +1,167 @@
+{
+  "evaluator": "microshapes-eval-v0",
+  "seed": 20261225,
+  "samples_per_stratum": 4,
+  "unique_clean_images": 288,
+  "cases": {
+    "clean": {
+      "n": 288,
+      "color": 288,
+      "shape": 288,
+      "position": 288,
+      "size": 288,
+      "valid": 288,
+      "joint": 288,
+      "joint4": 288
+    },
+    "noise_5": {
+      "n": 288,
+      "color": 288,
+      "shape": 288,
+      "position": 288,
+      "size": 288,
+      "valid": 288,
+      "joint": 288,
+      "joint4": 288
+    },
+    "noise_15": {
+      "n": 288,
+      "color": 286,
+      "shape": 286,
+      "position": 286,
+      "size": 286,
+      "valid": 286,
+      "joint": 286,
+      "joint4": 286
+    },
+    "noise_30": {
+      "n": 288,
+      "color": 192,
+      "shape": 186,
+      "position": 192,
+      "size": 191,
+      "valid": 192,
+      "joint": 186,
+      "joint4": 186
+    },
+    "blur_1": {
+      "n": 288,
+      "color": 270,
+      "shape": 267,
+      "position": 270,
+      "size": 270,
+      "valid": 270,
+      "joint": 267,
+      "joint4": 267
+    },
+    "wrong_color": {
+      "n": 288,
+      "color": 0,
+      "shape": 288,
+      "position": 288,
+      "size": 288,
+      "valid": 288,
+      "joint": 0,
+      "joint4": 0
+    },
+    "wrong_shape": {
+      "n": 288,
+      "color": 288,
+      "shape": 0,
+      "position": 288,
+      "size": 288,
+      "valid": 288,
+      "joint": 0,
+      "joint4": 0
+    },
+    "wrong_position": {
+      "n": 288,
+      "color": 288,
+      "shape": 288,
+      "position": 0,
+      "size": 288,
+      "valid": 288,
+      "joint": 0,
+      "joint4": 0
+    },
+    "wrong_size": {
+      "n": 288,
+      "color": 288,
+      "shape": 288,
+      "position": 288,
+      "size": 0,
+      "valid": 288,
+      "joint": 288,
+      "joint4": 0
+    },
+    "blank": {
+      "n": 288,
+      "color": 0,
+      "shape": 0,
+      "position": 0,
+      "size": 0,
+      "valid": 0,
+      "joint": 0,
+      "joint4": 0
+    },
+    "two_objects": {
+      "n": 288,
+      "color": 0,
+      "shape": 0,
+      "position": 0,
+      "size": 0,
+      "valid": 0,
+      "joint": 0,
+      "joint4": 0
+    }
+  },
+  "clean_confusion": {
+    "color": {
+      "red": {
+        "red": 72
+      },
+      "blue": {
+        "blue": 72
+      },
+      "green": {
+        "green": 72
+      },
+      "yellow": {
+        "yellow": 72
+      }
+    },
+    "shape": {
+      "square": {
+        "square": 72
+      },
+      "triangle": {
+        "triangle": 72
+      },
+      "diamond": {
+        "diamond": 72
+      },
+      "circle": {
+        "circle": 72
+      }
+    },
+    "position": {
+      "left": {
+        "left": 96
+      },
+      "center": {
+        "center": 96
+      },
+      "right": {
+        "right": 96
+      }
+    },
+    "size": {
+      "small": {
+        "small": 144
+      },
+      "large": {
+        "large": 144
+      }
+    }
+  }
+}
