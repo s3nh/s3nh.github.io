@@ -1,5 +1,11 @@
 [
   {
+    "slug": "measuring-concept-learning",
+    "title": "How do we know a diffusion model has learned a concept?",
+    "date": "2026-12-25",
+    "description": "Inspired by GenEval, a pixel-only concept evaluator for MicroShapes-64, tested against clean scenes, controlled mistakes, noise and blur."
+  },
+  {
     "slug": "building-a-diagnostic-dataset",
     "title": "Building a tiny world to understand diffusion models",
     "date": "2026-12-23",
