@@ -1,0 +1,76 @@
+<p>We have spent the first four posts defining the problem, the dataset and the measurement instrument. Today I want to put those ideas into actual code. The goal is not a miniature foundation model. It is to build the smallest useful experimental text-to-image system where every tensor, parameter and architectural choice is visible.</p>
+<p>The initial code for MicroT2I-64 is now written in plain PyTorch. I will focus on the narrow configuration first, leaving the wider alternatives as controls. This entry explains the implementation and the tests that can already be verified. No neural-network training or generated image quality results are claimed yet.</p>
+
+<h2 id="schedule">Start with the noise schedule, not the network</h2>
+<p>The original <a href="https://arxiv.org/abs/2006.11239">DDPM paper</a> (Ho, Jain and Abbeel, 2020) gives us the forward marginal and the epsilon-prediction objective. There is a reason to implement these independently of the U-Net: a bug in the corruption process may look like an architecture failure. The first object in the codebase is therefore a schedule, indexed from clean t = 0 to noisy t = T.</p>
+<p>I use the cosine cumulative-signal construction from <a href="https://arxiv.org/abs/2102.09672">Improved DDPM</a> (Nichol and Dhariwal, 2021). Let f(t) = cos²((t/T + 0.008)/(1 + 0.008) · π/2). The ideal cumulative signal is f(t)/f(0). Compute each beta from consecutive ratios, clip the maximum beta to 0.999, then recompute the actual cumulative product. That final step matters: using the ideal curve after clipping would make the forward and reverse coefficients inconsistent.</p>
+<div class="math">β<sub>t</sub> = min(0.999, 1 − f(t)/f(t−1))<br>ᾱ<sub>t</sub> = ∏<sub>i=1</sub><sup>t</sup>(1 − β<sub>i</sub>)<br>x<sub>t</sub> = √ᾱ<sub>t</sub> x<sub>0</sub> + √(1 − ᾱ<sub>t</sub>) ε</div>
+<p>The pure-Python schedule can be tested without any neural-network framework. For the Torch version, all coefficients become registered buffers so they move with the module to CPU or GPU. The training code samples t independently for each image, indexes its cumulative coefficient, and broadcasts over channel and spatial dimensions. We do not run the forward Markov chain at every optimizer step.</p>
+
+<h2 id="architecture">The denoiser as a sequence of tensor transformations</h2>
+<p>The narrow network has widths 16, 32, 48 and 64 at resolutions 64, 32, 16 and 8. Two residual blocks run per encoder stage. Downsampling uses a stride-2 3×3 convolution; the decoder uses nearest-neighbor upsampling followed by a convolution. A skip from each of the first three encoder stages is concatenated with the corresponding decoder feature, then projected back to the desired width.</p>
+<table><thead><tr><th>Operation</th><th>Tensor shape (excluding batch)</th></tr></thead><tbody>
+<tr><td>Input RGB image</td><td>3 × 64 × 64</td></tr>
+<tr><td>Encoder level 0</td><td>16 × 64 × 64</td></tr>
+<tr><td>Encoder level 1</td><td>32 × 32 × 32</td></tr>
+<tr><td>Encoder level 2</td><td>48 × 16 × 16</td></tr>
+<tr><td>Bottleneck</td><td>64 × 8 × 8</td></tr>
+<tr><td>Decoder level 2</td><td>48 × 16 × 16</td></tr>
+<tr><td>Decoder level 1</td><td>32 × 32 × 32</td></tr>
+<tr><td>Decoder level 0</td><td>16 × 64 × 64</td></tr>
+<tr><td>Predicted epsilon</td><td>3 × 64 × 64</td></tr>
+</tbody></table>
+<p>There is no autoencoder. The network predicts noise directly in RGB space rather than outputting a class label or an image. This is a deliberate simplification for the 64×64 domain. The final linear convolution has three output channels and no sigmoid: Gaussian noise is not bounded to the image's [−1,1] normalization interval.</p>
+
+<h3>Time conditioning</h3>
+<p>One network shares weights across 1,000 different denoising problems. To tell it which problem it is solving, I create 64 sinusoidal features from the integer timestep, then transform them through a 64 → 128 → 128 MLP. Every residual block has its own projection from the shared 128-dimensional embedding to two vectors of width C. They supply scale and shift after the second GroupNorm.</p>
+<pre><code>h = conv1(silu(norm1(x)))
+scale, shift = time_projection(t_emb).chunk(2, dim=-1)
+h = norm2(h) * (1 + scale[..., None, None])
+h = h + shift[..., None, None]
+return x + conv2(silu(h))</code></pre>
+<p>This is the core of a residual block. The shortcut provides an identity path while the residual branch learns a correction. For a fixed channel width C, the complete trainable parameter cost is 18C² + 264C, including the two convolution biases, two affine GroupNorm layers and the time projection. Four normalization groups are used throughout all three width configurations.</p>
+
+<h3>Language conditioning</h3>
+<p>The caption tokenizer is intentionally small. It accepts the fixed MicroShapes vocabulary (including articles, location words and four semantic factors), reserves a padding token and an explicit null token, and pads sequences to 12 positions. The embedding table has 64 slots of width 64, including unused capacity for future vocabulary additions; learned positional embeddings add 12×64 parameters. The null condition always has one unmasked token, avoiding a softmax over an entirely masked attention row.</p>
+<p>At 8×8 the network has only 64 spatial tokens. One residual self-attention block lets the spatial tokens interact; another residual cross-attention block queries the caption tokens. With four heads and 64 channels in the narrow bottleneck, each head has dimension 16. The cross-attention score tensor has shape B × 4 × 64 × 12. Padding is masked before softmax. This explicit attention implementation is easy to instrument later, even though a fused kernel might be faster.</p>
+<p>The caption-only network has no pretrained semantic knowledge. Every association between a word and a visual attribute must be learned in our controlled world. That is exactly the behavior we want to measure.</p>
+
+<h2 id="budget">Count the parameters before training</h2>
+<p>In the previous post I estimated the three model budgets. The code defines the same layer specification and a pure-Python parameter breakdown. The training entry point also checks the actual PyTorch trainable count against that analytical total before the first optimizer update. The runtime check is written, but has not yet been executed in this environment.</p>
+<table><thead><tr><th>Variant</th><th>Widths</th><th>Analytical parameters</th></tr></thead><tbody><tr><td>Narrow</td><td>16–32–48–64</td><td>704,483</td></tr><tr><td>Reference</td><td>20–40–60–80</td><td>1,038,619</td></tr><tr><td>Wide</td><td>24–48–72–96</td><td>1,438,931</td></tr></tbody></table>
+<p>The narrow version is our sub-million starting point. The reference version is approximately one million, and the wide version gives a scaling comparison. All three are hypotheses about useful capacity, not verified quality or efficiency rankings. Prediction targets, datasets and samplers will be held fixed for the initial comparisons.</p>
+
+<h2 id="training">One optimizer update</h2>
+<p>The data loader reads the existing MicroShapes JSONL manifest and filters to the training split before any sampling. Images are converted from uint8 RGB to channel-first float32 in [−1,1]. Captions are tokenized with a fixed vocabulary. During each update, sample a timestep, draw independent unit Gaussian noise, corrupt the clean image, replace 10% of captions with the null condition, and minimize squared epsilon error.</p>
+<pre><code>eps = torch.randn(x.shape, device=x.device)
+t = torch.randint(1, T + 1, (len(x),), device=x.device)
+xt = diffusion.q_sample(x, t, eps)
+pred = model(xt, t, condition)
+loss = (pred - eps).square().mean()</code></pre>
+<p>The actual training function performs condition dropout inside the objective. AdamW uses learning rate 2×10<sup>−4</sup> and weight decay 0.01. The command-line defaults are deliberately small: 20 steps with batch size four. They are intended to check the code path, not to provide a trained generator. The eventual baseline is a 20,000-update comparison with effective batch 64, provided the hardware supports it. The current version has no gradient accumulation, EMA or resume mechanism, so those should be added or the final training configuration revised before confirmatory experiments.</p>
+<p>Each run records its dataset manifest hash, model variant, seed, device, hyperparameters and Torch version, logs per-step losses to JSONL and saves model-only checkpoints at approximately 5%, 10%, 25%, 50% and 100% of the update budget. This is enough for the next checkpoint analysis, but not a full resumable training state.</p>
+
+<h2 id="sampling">Inference is a different algorithm</h2>
+<p>The model is only a noise predictor. A sampler turns those predictions into a trajectory. I implemented both the ancestral DDPM rule and deterministic <a href="https://arxiv.org/abs/2010.02502">DDIM</a> (Song, Meng and Ermon, 2020). DDPM follows all T transitions and draws posterior noise at intermediate stages, but not the final step. DDIM skips to an earlier grid index u and uses the predicted clean image to take the deterministic update:</p>
+<div class="math">x̂<sub>0</sub> = (x<sub>t</sub> − √(1−ᾱ<sub>t</sub>) ε<sub>θ</sub>) / √ᾱ<sub>t</sub><br>x<sub>u</sub> = √ᾱ<sub>u</sub> x̂<sub>0</sub> + √(1−ᾱ<sub>u</sub>) ε<sub>θ</sub></div>
+<p>DDIM's grid begins at T and ends at 0, with exactly the requested number of transitions. There is no intermediate clipping in this version; pixels are clipped only when saving the final image. The choice should be documented because intermediate clipping can alter sampling behavior.</p>
+<p>For <a href="https://arxiv.org/abs/2207.12598">classifier-free guidance</a> (Ho and Salimans, 2022), combine the unconditional and conditional noise estimates as ε<sub>uncond</sub> + w(ε<sub>cond</sub> − ε<sub>uncond</sub>). At w=1 the sampler can use the conditional estimate alone, at w=0 the unconditional estimate alone. Other weights require two model evaluations per step. When we compare models, the evaluation budget should count actual denoiser calls rather than timestep count alone.</p>
+
+<h2 id="tests">What is verified today?</h2>
+<p>Five standard-library tests ran successfully:</p>
+<table><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody><tr><td>Cosine schedule positivity, monotonicity and cumulative product</td><td>Passed</td></tr><tr><td>Forward corruption / oracle reconstruction identity</td><td>Passed</td></tr><tr><td>Strictly decreasing DDIM grid with correct endpoints</td><td>Passed</td></tr><tr><td>Vocabulary, padding and null token</td><td>Passed</td></tr><tr><td>Analytical parameter budgets for all variants</td><td>Passed</td></tr></tbody></table>
+<p>All Python files also parse successfully. Four additional PyTorch runtime tests are provided: actual parameter count, forward/backward pass with finite gradients and optimizer update, forward marginal round trip, and deterministic null-conditioned DDIM sampling. PyTorch is not installed in the authoring runtime, so those tests and the training loop could not be executed locally. A lightweight CPU GitHub Actions test workflow is included to run them in an appropriate environment. Until those checks pass, the models are implemented but not runtime-validated. There are no training loss curves or generated results in this post.</p>
+
+<h2>Run it and look at the first failures</h2>
+<p>The implementation lives in the <a href="https://github.com/s3nh/s3nh.github.io/tree/master/_research_lab/experiments/exp001/microt2i">MicroT2I source directory</a>. From that directory, the first commands in a compatible PyTorch environment are:</p>
+<pre><code>python -m pip install -r requirements.txt
+python -m unittest -v test_math test_torch
+python ../dataset/generate.py --out smoke-data --smoke
+python ../dataset/audit.py smoke-data
+python train.py --data smoke-data --out run-smoke --steps 20 --batch-size 4
+python sample.py --checkpoint run-smoke/step-20.pt \
+  --caption "a small red square on the left" --out sample.png</code></pre>
+<p>A 20-step run is only an integration smoke test; the output may be unrecognizable. Once the pipeline runs, the next experiment is a fixed-image or small-batch overfit followed by a real baseline run on the audited full dataset. Only then will the <a href="measuring-concept-learning.html">pixel evaluator</a> begin measuring model capability, while the instrumentation records internal behavior. The aim remains to understand when and where concepts emerge, not simply to produce impressive-looking samples.</p>
+<h2>References</h2>
+<ul class="references"><li>Ho, Jain &amp; Abbeel (2020), <a href="https://arxiv.org/abs/2006.11239">Denoising Diffusion Probabilistic Models</a>.</li><li>Nichol &amp; Dhariwal (2021), <a href="https://arxiv.org/abs/2102.09672">Improved Denoising Diffusion Probabilistic Models</a>.</li><li>Song, Meng &amp; Ermon (2020), <a href="https://arxiv.org/abs/2010.02502">Denoising Diffusion Implicit Models</a>.</li><li>Ho &amp; Salimans (2022), <a href="https://arxiv.org/abs/2207.12598">Classifier-Free Diffusion Guidance</a>.</li></ul>

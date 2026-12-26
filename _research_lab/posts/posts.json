@@ -1,5 +1,11 @@
 [
   {
+    "slug": "building-microt2i64",
+    "title": "Building MicroT2I-64 from scratch",
+    "date": "2026-12-26",
+    "description": "An initial sub-million-parameter PyTorch denoiser, explicit diffusion mathematics, token conditioning, samplers and reproducible tests."
+  },
+  {
     "slug": "measuring-concept-learning",
     "title": "How do we know a diffusion model has learned a concept?",
     "date": "2026-12-25",
